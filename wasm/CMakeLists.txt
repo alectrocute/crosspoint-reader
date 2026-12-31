@@ -315,9 +315,17 @@ target_link_options(crosspoint PRIVATE
   "--preload-file=${CROSSPOINT_WASM_EPUB}@/fs_/books/book.epub"
   "--preload-file=${SEED_DIR}/.crosspoint/state.json@/fs_/.crosspoint/state.json")
 
-# The demo page lives next to the build output; index.html so any static
-# server shows it at the root.
+# The runnable demo is emitted as one flat directory, wasm/build/site:
+# index.html (so any static server shows it at the root), cp-interface.js and
+# the Emscripten output, whose crosspoint.{wasm,data} siblings follow the
+# executable. Emscripten resolves crosspoint.data against the page URL and
+# crosspoint.wasm against the script, so these files must stay together.
+# Serve or deploy the contents of that directory and nothing else.
+set_target_properties(crosspoint PROPERTIES
+  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/site")
 configure_file("${CMAKE_CURRENT_SOURCE_DIR}/demo.html"
-               "${CMAKE_BINARY_DIR}/demo.html" COPYONLY)
+               "${CMAKE_BINARY_DIR}/site/demo.html" COPYONLY)
 configure_file("${CMAKE_CURRENT_SOURCE_DIR}/demo.html"
-               "${CMAKE_BINARY_DIR}/index.html" COPYONLY)
+               "${CMAKE_BINARY_DIR}/site/index.html" COPYONLY)
+configure_file("${CMAKE_CURRENT_SOURCE_DIR}/cp-interface.js"
+               "${CMAKE_BINARY_DIR}/site/cp-interface.js" COPYONLY)

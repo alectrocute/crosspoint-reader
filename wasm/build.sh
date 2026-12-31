@@ -35,6 +35,6 @@ $CMAKE -S wasm -B wasm/build -DCMAKE_BUILD_TYPE=Release \
 cmake --build wasm/build -j"$(sysctl -n hw.ncpu 2>/dev/null || echo 4)"
 
 echo
-echo "Built: wasm/build/index.html (demo page), wasm/build/crosspoint.{js,wasm,data}"
+echo "Built: wasm/build/site (index.html, cp-interface.js, crosspoint.{js,wasm,data})"
 echo "Serving http://localhost:8931/ — Ctrl-C to stop."
-exec python3 -m http.server 8931 --directory wasm/build
+exec python3 -m http.server 8931 --directory wasm/build/site

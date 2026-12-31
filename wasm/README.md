@@ -1,8 +1,9 @@
 # CrossPoint in the browser (WASM demo)
 
 A single EPUB, baked into the build, booting straight into the reader in a
-normal browser tab. No server-side anything: `index.html` + `crosspoint.js` +
-`crosspoint.wasm` + `crosspoint.data` (the book) on any static host.
+normal browser tab. No server-side anything: `index.html` + `cp-interface.js` +
+`crosspoint.js` + `crosspoint.wasm` + `crosspoint.data` (the book) on any
+static host.
 
 ## Build and run
 
@@ -22,12 +23,30 @@ Then open <http://localhost:8931/>. Manual equivalent:
 emcmake cmake -S wasm -B wasm/build -DCMAKE_BUILD_TYPE=Release \
     -DCROSSPOINT_WASM_EPUB=/path/to/book.epub
 cmake --build wasm/build -j"$(sysctl -n hw.ncpu 2>/dev/null || nproc 2>/dev/null || echo 4)"
-python3 -m http.server 8931 --directory wasm/build
+python3 -m http.server 8931 --directory wasm/build/site
 ```
 
 Controls: `→`/`↓`/`Space` or right third of the screen = next page;
 `←`/`↑` or left third = previous; `Enter` or middle = confirm/menu;
 `Esc` = back; `P` = power/sleep. The buttons under the screen do the same.
+
+## Deploy
+
+The build emits the deployable site as `wasm/build/site`: `index.html`,
+`cp-interface.js`, `crosspoint.js`, `crosspoint.wasm` and `crosspoint.data`,
+and nothing else. Keep all five in one directory: Emscripten resolves
+`crosspoint.data` against the page URL and `crosspoint.wasm` against the
+script, so moving `index.html` elsewhere breaks loading. Any static host
+works — upload the contents of `wasm/build/site` as the site folder; no
+special headers are needed because the build is single-threaded.
+
+Cloudflare uses the `wrangler.toml` in this directory (a Workers static-assets
+deploy of `wasm/build/site`; the first deploy creates the Worker, served at
+`https://crosspoint-wasm-demo.<account-subdomain>.workers.dev`):
+
+```sh
+cd wasm && npx wrangler deploy   # after building
+```
 
 ## How it works
 
@@ -40,8 +59,9 @@ Controls: `→`/`↓`/`Space` or right third of the screen = next page;
   `emscripten_set_main_loop`: each frame clears input edges once, runs one
   firmware `loop()`, then presents. For input, `demo.html` captures DOM
   keyboard/pointer events (stopping propagation for mapped keys so SDL does
-  not double-deliver them) and forwards them through the JS bridge below;
-  unmapped keys still reach SDL on the canvas. Power correctly wakes: the
+  not double-deliver them) and forwards them through `cp-interface.js` (the
+  `CP` wrapper, see `CP_INTERFACE.md`) to the JS bridge below; unmapped keys
+  still reach SDL on the canvas. Power correctly wakes: the
   vendored `startDeepSleep()` parks until any button press, then
   `enterDeepSleep()` restores the pre-sleep screen in-process.
 - Rendering is synchronous: `CROSSPOINT_WASM` builds skip the render task

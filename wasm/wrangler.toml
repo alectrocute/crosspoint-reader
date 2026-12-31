@@ -1,0 +1,7 @@
+# Cloudflare Workers static-assets config: deploy the flat demo build
+# (see README.md, "Deploy") with `npx wrangler deploy` from this directory.
+name = "crosspoint-wasm-demo"
+compatibility_date = "2024-01-01"
+
+[assets]
+directory = "./build/site"
