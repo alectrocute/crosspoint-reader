@@ -208,17 +208,10 @@
     zoneTap = null;
   }
 
-  // Enable canvas pointer events only in reading mode
-  function updateCanvasPointerEvents() {
-    if (isReading) {
-      canvas.style.pointerEvents = "auto";
-    } else {
-      canvas.style.pointerEvents = "none";
-    }
-  }
-  updateCanvasPointerEvents();
-
   function onCanvasPointerDown(e) {
+    // Ignore clicks outside the canvas (e.g., on buttons below it)
+    if (e.target !== canvas) return;
+    // Only handle clicks when in reading mode
     if (!isReading) return;
     e.preventDefault();
     e.stopPropagation();
@@ -231,14 +224,16 @@
     setTap(fx, fy, true);
   }
   function onCanvasPointerUp(e) {
+    // Only handle pointer up when in reading mode (and if we had a button pressed)
     if (!isReading) return;
     if (zoneButton !== null) setButton(zoneButton, false);
     zoneButton = null;
     endZoneTap();
   }
 
-  // Listen on canvas (not parent) for proper scope
-  canvas.addEventListener("pointerdown", onCanvasPointerDown, true);
+  // Listen on canvas's parent so we can catch clicks while letting buttons below work
+  // The e.target !== canvas check ensures we only handle clicks on the canvas itself
+  canvas.parentElement.addEventListener("pointerdown", onCanvasPointerDown, true);
   window.addEventListener("pointerup", onCanvasPointerUp);
   window.addEventListener("pointercancel", onCanvasPointerUp);
   canvas.addEventListener("contextmenu", (e) => e.preventDefault());
