@@ -137,7 +137,6 @@
     Keys: <kbd>→</kbd>/<kbd>↓</kbd>/<kbd>Space</kbd> next page ·
     <kbd>←</kbd>/<kbd>↑</kbd> prev page · <kbd>Enter</kbd> confirm/menu ·
     <kbd>Esc</kbd> back · <kbd>P</kbd> power/sleep.
-    Mouse: click right/left third of the screen for next/prev page, middle for Enter.
     Buttons above work the same way (press and hold).
   </p>
 </div>
@@ -193,50 +192,6 @@
     el.addEventListener("pointercancel", up);
   }
 
-  // Mouse/touch on the canvas itself (only active in reading view, not menus).
-  const canvas = document.getElementById("canvas");
-  let zoneButton = null;
-  let zoneTap = null;
-  let isReading = false; // Track if we're in the reader (not menus)
-  function setTap(nx, ny, down) {
-    if (!ready) return;
-    Module.ccall("cp_wasm_tap", null, ["number", "number", "number"],
-                 [nx, ny, down ? 1 : 0]);
-  }
-  function endZoneTap() {
-    if (zoneTap !== null) setTap(zoneTap.x, zoneTap.y, false);
-    zoneTap = null;
-  }
-
-  function onCanvasPointerDown(e) {
-    console.log("pointerdown", e.target === canvas);
-    // Ignore clicks outside the canvas (e.g., on buttons below it)
-    if (e.target !== canvas) return;
-    e.preventDefault();
-    e.stopPropagation();
-    const r = canvas.getBoundingClientRect();
-    const fx = (e.clientX - r.left) / r.width;
-    const fy = (e.clientY - r.top) / r.height;
-    zoneButton = fx < 0.35 ? BTN.UP : fx > 0.65 ? BTN.DOWN : BTN.CONFIRM;
-    setButton(zoneButton, true);
-    zoneTap = { x: fx, y: fy };
-    setTap(fx, fy, true);
-    console.log("Clicked zone:", zoneButton);
-  }
-  function onCanvasPointerUp(e) {
-    console.log("pointerup", "zoneButton", zoneButton);
-    if (zoneButton !== null) setButton(zoneButton, false);
-    zoneButton = null;
-    endZoneTap();
-  }
-
-  // Listen on canvas's parent so we can catch clicks while letting buttons below work
-  // The e.target !== canvas check ensures we only handle clicks on the canvas itself
-  canvas.parentElement.addEventListener("pointerdown", onCanvasPointerDown, true);
-  window.addEventListener("pointerup", onCanvasPointerUp);
-  window.addEventListener("pointercancel", onCanvasPointerUp);
-  canvas.addEventListener("contextmenu", (e) => e.preventDefault());
-
   const statusEl = document.getElementById("status");
   let statusText = "";
   window.Module = {
@@ -248,12 +203,10 @@
       const m = t.match(/^(.*?)\((\d+)\/(\d+)\)$/);
       statusEl.textContent = m ? `${m[1]} ${Math.round((+m[2] / +m[3]) * 100)}%` : t;
       statusText = t;
-      // If status contains page/spine percentage, we're in reading view
-      isReading = !!m;
     },
     onRuntimeInitialized: () => {
       ready = true;
-      statusEl.textContent = "Running — click the screen or press → / ↓ to turn the page.";
+      statusEl.textContent = "Running — press Arrow keys to turn the page.";
       for (const id of ["btn-up", "btn-confirm", "btn-down", "btn-back"]) {
         document.getElementById(id).disabled = false;
       }
