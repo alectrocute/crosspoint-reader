@@ -200,13 +200,16 @@
     printErr: (t) => console.error(t),
     setStatus: (t) => {
       if (!t) { statusText = ""; return; }
+      // Parse for page/spine percentage pattern
       const m = t.match(/^(.*?)\((\d+)\/(\d+)\)$/);
-      statusEl.textContent = m ? `${m[1]} ${Math.round((+m[2] / +m[3]) * 100)}%` : t;
+      // Pass the raw status text to the interface for display
+      CP.setStatus(t);
       statusText = t;
     },
     onRuntimeInitialized: () => {
       ready = true;
-      statusEl.textContent = "Running — press Arrow keys to turn the page.";
+      // Use CP interface for status
+      CP.setStatus("Running");
       for (const id of ["btn-up", "btn-confirm", "btn-down", "btn-back"]) {
         document.getElementById(id).disabled = false;
       }
@@ -215,5 +218,24 @@
   };
 </script>
 <script src="crosspoint.js"></script>
+<script src="cp-interface.js"></script>
+<script>
+  // Initialize the interface when the script loads
+  window.addEventListener("load", function() {
+    const canvas = document.getElementById("canvas");
+    const statusEl = document.getElementById("status");
+
+    // Initialize the CrossPoint interface
+    CP.init(canvas, statusEl);
+
+    // Listen for module load and notify the interface
+    if (window.Module) {
+      CP.onModuleLoaded();
+    } else {
+      // Module will be available via crosspoint.js when it loads
+      window.addEventListener("module-loaded", CP.onModuleLoaded);
+    }
+  });
+</script>
 </body>
 </html>

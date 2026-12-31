@@ -40,4 +40,6 @@ flake.*
 # WASM demo: local book to bake in (may be copyrighted / large)
 wasm/*.epub
 wasm/build/
+wasm/cp-interface.js
+wasm/CP_INTERFACE.md
 crosspoint-wasm-demo.zip
