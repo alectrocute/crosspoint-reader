@@ -726,6 +726,19 @@ void enterDeepSleep(bool fromTimeout = false) {
   LOG_DBG("MAIN", "Entering deep sleep");
 
   powerManager.startDeepSleep(gpio, wakeOnHeldButton);
+#ifdef CROSSPOINT_WASM
+  // startDeepSleep() returned: a wake key was pressed. Native builds reboot
+  // the process there; a browser tab cannot, so restore the pre-sleep screen
+  // in-process instead. The wake press itself was consumed as the wake.
+  deepSleepInProgress = false;
+  LOG_DBG("MAIN", "Woke from sleep");
+  if (APP_STATE.lastSleepFromReader && !APP_STATE.openEpubPath.empty()) {
+    activityManager.goToReader(APP_STATE.openEpubPath);
+  } else {
+    activityManager.goHome();
+  }
+  activityManager.requestUpdate();
+#endif
 }
 
 void setupDisplayAndFonts(bool seamless = false) {
@@ -1517,7 +1530,14 @@ void loop() {
     powerManager.setPowerSaving(false);  // Make sure we're at full performance when skipLoopDelay is requested
     yield();                             // Give FreeRTOS a chance to run tasks, but return immediately
   } else {
+#ifndef CROSSPOINT_WASM
     if (millis() - lastActivityTime >= HalPowerManager::IDLE_POWER_SAVING_MS && !pageturner::holdsCpu.load()) {
+#else
+    // The browser frame callback paces the loop (each delay() yields to the
+    // JS event loop via ASYNCIFY); the idle slice would just re-poll the same
+    // frame's input state 50 ms later.
+    if (false) {
+#endif
       // If we've been inactive for a while, increase the delay to save power
       powerManager.setPowerSaving(true);  // Lower CPU frequency after extended inactivity
       // Sleep in short slices and wake the poll as soon as a button contact closes

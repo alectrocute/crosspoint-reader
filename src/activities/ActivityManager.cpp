@@ -53,6 +53,10 @@ ActivityManager::ActivityManager(GfxRenderer& renderer, MappedInputManager& mapp
 ActivityManager::~ActivityManager() { assert(false); /* should never be called */ }
 
 void ActivityManager::begin() {
+#ifdef CROSSPOINT_WASM
+  // No render task in the browser: the main loop calls renderOnce() directly.
+  return;
+#endif
 #if defined(configNUM_CORES) && configNUM_CORES > 1
   constexpr BaseType_t renderTaskCore = 1;
 #else
@@ -88,34 +92,38 @@ void ActivityManager::renderTaskTrampoline(void* param) {
 void ActivityManager::renderTaskLoop() {
   while (true) {
     ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
-    // Acquire the lock before reading currentActivity to avoid a TOCTOU race
-    // where the main task deletes the activity between the null-check and render().
-    RenderLock lock;
-    if (currentActivity) {
-      HalPowerManager::Lock powerLock;  // Ensure we don't go into low-power mode while rendering
-      // Night mode is a global output polarity applied to every activity.
-      // The sleep screen forces normal polarity itself (SleepActivity).
-      display.setInverted(SETTINGS.screenInverted != 0);
-      const uint32_t renderingVisit = screenVisit;
+    renderOnce();
+  }
+}
+
+void ActivityManager::renderOnce() {
+  // Acquire the lock before reading currentActivity to avoid a TOCTOU race
+  // where the main task deletes the activity between the null-check and render().
+  RenderLock lock;
+  if (currentActivity) {
+    HalPowerManager::Lock powerLock;  // Ensure we don't go into low-power mode while rendering
+    // Night mode is a global output polarity applied to every activity.
+    // The sleep screen forces normal polarity itself (SleepActivity).
+    display.setInverted(SETTINGS.screenInverted != 0);
+    const uint32_t renderingVisit = screenVisit;
 #if CROSSPOINT_GRAY_UI
-      // Frames this render shows go out as 16-level images.
-      const bool grayFrame = currentActivity->wantsGrayFrame() && renderer.beginGrayFrame();
+    // Frames this render shows go out as 16-level images.
+    const bool grayFrame = currentActivity->wantsGrayFrame() && renderer.beginGrayFrame();
 #endif
-      currentActivity->render(std::move(lock));
+    currentActivity->render(std::move(lock));
 #if CROSSPOINT_GRAY_UI
-      if (grayFrame) renderer.endGrayFrame();
+    if (grayFrame) renderer.endGrayFrame();
 #endif
-      paintedVisit.store(renderingVisit, std::memory_order_release);
-    }
-    // Notify any task blocked in requestUpdateAndWait() that the render is done.
-    TaskHandle_t waiter = nullptr;
-    taskENTER_CRITICAL(&activityManagerSpinlock);
-    waiter = waitingTaskHandle;
-    waitingTaskHandle = nullptr;
-    taskEXIT_CRITICAL(&activityManagerSpinlock);
-    if (waiter) {
-      xTaskNotify(waiter, 1, eIncrement);
-    }
+    paintedVisit.store(renderingVisit, std::memory_order_release);
+  }
+  // Notify any task blocked in requestUpdateAndWait() that the render is done.
+  TaskHandle_t waiter = nullptr;
+  taskENTER_CRITICAL(&activityManagerSpinlock);
+  waiter = waitingTaskHandle;
+  waitingTaskHandle = nullptr;
+  taskEXIT_CRITICAL(&activityManagerSpinlock);
+  if (waiter) {
+    xTaskNotify(waiter, 1, eIncrement);
   }
 }
 
@@ -154,8 +162,8 @@ void ActivityManager::loop() {
     // An exclusive-storage activity must restart rather than navigate away:
     // processing a pending action here could re-enable filesystem users while
     // the USB host still owns the raw SD card.
-    if (requestedUpdate.exchange(false) && renderTaskHandle) {
-      xTaskNotify(renderTaskHandle, 1, eIncrement);
+    if (requestedUpdate.exchange(false)) {
+      notifyRender();
     }
     return;
   }
@@ -300,11 +308,7 @@ void ActivityManager::loop() {
   }
 
   if (requestedUpdate.exchange(false)) {
-    // Using direct notification to signal the render task to update
-    // Increment counter so multiple rapid calls won't be lost
-    if (renderTaskHandle) {
-      xTaskNotify(renderTaskHandle, 1, eIncrement);
-    }
+    notifyRender();
   }
 }
 
@@ -572,11 +576,28 @@ void ActivityManager::prepareForSleep() {
   if (currentActivity) currentActivity->prepareForSleep();
 }
 
+void ActivityManager::notifyRender() {
+#ifdef CROSSPOINT_WASM
+  renderOnce();
+#else
+  // Using direct notification to signal the render task to update.
+  // Increment counter so multiple rapid calls won't be lost.
+  if (renderTaskHandle) {
+    xTaskNotify(renderTaskHandle, 1, eIncrement);
+  }
+#endif
+}
+
 void ActivityManager::requestUpdate(bool immediate) {
+#ifdef CROSSPOINT_WASM
+  // Single-threaded: deferring to the end of loop() is the only safe point
+  // (many callers run mid-activity-transition); loop() renders synchronously.
+  (void)immediate;
+  requestedUpdate = true;
+  return;
+#endif
   if (immediate) {
-    if (renderTaskHandle) {
-      xTaskNotify(renderTaskHandle, 1, eIncrement);
-    }
+    notifyRender();
   } else {
     // Deferring the update until current loop is finished
     // This is to avoid multiple updates being requested in the same loop
@@ -584,6 +605,12 @@ void ActivityManager::requestUpdate(bool immediate) {
   }
 }
 void ActivityManager::requestUpdateAndWait() {
+#ifdef CROSSPOINT_WASM
+  // No render task to wait for: paint synchronously. Callers guarantee they
+  // are not already holding the render lock (same contract as native).
+  notifyRender();
+  return;
+#endif
   if (!renderTaskHandle) {
     return;
   }

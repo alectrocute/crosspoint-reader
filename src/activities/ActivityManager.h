@@ -58,6 +58,12 @@ class ActivityManager {
   TaskHandle_t renderTaskHandle = nullptr;
   static void renderTaskTrampoline(void* param);
   [[noreturn]] virtual void renderTaskLoop();
+  // One render pass. The render task loops over this; CROSSPOINT_WASM builds
+  // (single-threaded browser) call it directly from the loop instead.
+  void renderOnce();
+  // Ask for a render: notify the render task, or render synchronously on
+  // CROSSPOINT_WASM builds (which have no render task).
+  void notifyRender();
 
   // Set by requestUpdateAndWait(); read and cleared by the render task after render completes.
   // Note: only one waiting task is supported at a time

@@ -16,7 +16,7 @@
 
 namespace {
 // Ten of the largest items the server stores (512-byte XPath, 256-character summary) fit the buffer.
-constexpr size_t PAGE_SIZE = 10;
+constexpr size_t BOOKMARK_PAGE_SIZE = 10;
 constexpr size_t MAX_XPATH_LENGTH = 512;  // server limit
 // Bound what a remote list can add: the reader keeps the list in RAM, and the
 // bookmark file must stay under the 50,000 bytes the storage layer reads back.
@@ -52,7 +52,7 @@ bool pushDeletions(SyncRequest& sync, const std::string& url, JsonDocument& doc,
   for (size_t next = 0; next < deleted.size();) {
     doc.clear();
     JsonArray items = doc["items"].to<JsonArray>();
-    const size_t end = std::min(deleted.size(), next + PAGE_SIZE);
+    const size_t end = std::min(deleted.size(), next + BOOKMARK_PAGE_SIZE);
     const size_t count = end - next;
     for (; next < end; ++next) {
       JsonObject item = items.add<JsonObject>();
@@ -71,7 +71,7 @@ bool pushNew(SyncRequest& sync, const std::string& url, JsonDocument& doc, std::
     JsonArray items = doc["items"].to<JsonArray>();
     const size_t first = next;
     size_t count = 0;
-    for (; next < bookmarks.size() && count < PAGE_SIZE; ++next) {
+    for (; next < bookmarks.size() && count < BOOKMARK_PAGE_SIZE; ++next) {
       const BookmarkEntry& bookmark = bookmarks[next];
       if (!uploadable(bookmark)) continue;
       JsonObject item = items.add<JsonObject>();
@@ -205,13 +205,13 @@ bool bookmarkSync::run(SyncRequest& sync, const std::string& bookPath, const std
   // Every sync rescans the book's list from the start; lists are short.
   uint64_t cursor = 0;
   do {
-    if (!sync.send(url + "?limit=" + std::to_string(PAGE_SIZE) + "&cursor=" + std::to_string(cursor), doc)) {
+    if (!sync.send(url + "?limit=" + std::to_string(BOOKMARK_PAGE_SIZE) + "&cursor=" + std::to_string(cursor), doc)) {
       return false;
     }
     if (!doc["cursor"].is<uint64_t>() || !doc["more"].is<bool>() || !doc["items"].is<JsonArrayConst>()) return false;
     const uint64_t next = doc["cursor"];
     const JsonArrayConst items = doc["items"].as<JsonArrayConst>();
-    if (items.size() > PAGE_SIZE || next < cursor || (items.size() > 0 && next == cursor) ||
+    if (items.size() > BOOKMARK_PAGE_SIZE || next < cursor || (items.size() > 0 && next == cursor) ||
         (doc["more"].as<bool>() && items.size() == 0)) {
       LOG_ERR("BKS", "Invalid bookmark pagination");
       return false;

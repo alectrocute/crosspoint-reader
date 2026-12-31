@@ -36,3 +36,7 @@ lib/EpdFont/scripts/output/
 sdkconfig.sticky
 sdkconfig.x4pro
 flake.*
+
+# WASM demo: local book to bake in (may be copyrighted / large)
+wasm/*.epub
+wasm/build/

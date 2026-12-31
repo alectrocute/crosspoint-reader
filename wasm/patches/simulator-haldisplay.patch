@@ -1,0 +1,63 @@
+diff --git a/src/HalDisplay.h b/src/HalDisplay.h
+index b83b512..32190d9 100644
+--- a/src/HalDisplay.h
++++ b/src/HalDisplay.h
+@@ -3,6 +3,40 @@
+ #include <BoardConfig.h>
+ #include <EInkDisplay.h>
+ 
++// Mirrors lib/hal/HalDisplay.h in the firmware: same capability macros, so
++// code compiled in the simulator takes the same branches as on device.
++#ifndef CROSSPOINT_GRAY_UI
++#if defined(FREEINK_HAS_GRAY16) && FREEINK_DEVICE_METALIO_EINK4_PLUS
++#define CROSSPOINT_GRAY_UI 1
++#else
++#define CROSSPOINT_GRAY_UI 0
++#endif
++#endif
++
++#ifndef CROSSPOINT_UI_SCALE
++#if FREEINK_DEVICE_METALIO_EINK4_PLUS
++#define CROSSPOINT_UI_SCALE 1
++#else
++#define CROSSPOINT_UI_SCALE 0
++#endif
++#endif
++
++#ifndef CROSSPOINT_HIRES_UI_ICONS
++#if CROSSPOINT_UI_SCALE
++#define CROSSPOINT_HIRES_UI_ICONS 1
++#else
++#define CROSSPOINT_HIRES_UI_ICONS 0
++#endif
++#endif
++
++#ifndef CROSSPOINT_GRAY16_TUNING
++#define CROSSPOINT_GRAY16_TUNING 0
++#endif
++#if !CROSSPOINT_GRAY_UI
++#undef CROSSPOINT_GRAY16_TUNING
++#define CROSSPOINT_GRAY16_TUNING 0
++#endif
++
+ class HalDisplay {
+ public:
+   using Controller = BoardConfig::DisplayController;
+@@ -56,6 +90,9 @@ public:
+   void begin();
+   void begin(bool seamless);
+ 
++  // CrossPoint uses physical pixels on every board without CROSSPOINT_UI_SCALE.
++  static constexpr float UI_SCALE = CROSSPOINT_UI_SCALE ? BoardConfig::DEFAULT_DEVICE.uiScale : 1.0f;
++
+   // Display dimensions
+   static constexpr uint16_t DISPLAY_WIDTH = EInkDisplay::DISPLAY_WIDTH;
+   static constexpr uint16_t DISPLAY_HEIGHT = EInkDisplay::DISPLAY_HEIGHT;
+@@ -116,6 +153,7 @@ public:
+   void preconditionGrayscale();
+   void preconditionGrayscale(uint16_t x, uint16_t y, uint16_t w, uint16_t h);
+ 
++  void setGlassFrame(const uint8_t *bwBuffer) {}
+   void copyGrayscaleBuffers(const uint8_t *lsbBuffer, const uint8_t *msbBuffer);
+   void copyGrayscaleLsbBuffers(const uint8_t *lsbBuffer);
+   void copyGrayscaleMsbBuffers(const uint8_t *msbBuffer);

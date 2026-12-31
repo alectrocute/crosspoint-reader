@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CrossPoint WASM demo</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 16px; background: #222; color: #eee; }
+  #wrap { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+  /* The SDL window is the X4 panel at 480x800 portrait; CSS scales it up. */
+  #canvas { width: min(92vw, 480px); height: auto; aspect-ratio: 3 / 5;
+            background: #fff; touch-action: none; cursor: pointer;
+            box-shadow: 0 2px 18px rgba(0,0,0,.5); }
+  #status { min-height: 1.2em; color: #ffcf87; }
+  .keys { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+  button { font-size: 16px; padding: 10px 16px; border-radius: 8px; border: 1px solid #555;
+           background: #333; color: #eee; cursor: pointer; user-select: none; touch-action: none; }
+  button:disabled { opacity: .4; cursor: default; }
+  button:active { background: #555; }
+  kbd { background: #444; border-radius: 4px; padding: 0 5px; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <div id="status">Loading…</div>
+  <canvas id="canvas" width="480" height="800"></canvas>
+  <div class="keys">
+    <button id="btn-up" disabled>◀ Prev</button>
+    <button id="btn-confirm" disabled>Enter</button>
+    <button id="btn-down" disabled>Next ▶</button>
+    <button id="btn-back" disabled>Back</button>
+  </div>
+  <p>
+    Keys: <kbd>→</kbd>/<kbd>↓</kbd>/<kbd>Space</kbd> next page ·
+    <kbd>←</kbd>/<kbd>↑</kbd> prev page · <kbd>Enter</kbd> confirm/menu ·
+    <kbd>Esc</kbd> back · <kbd>P</kbd> power/sleep.
+    Mouse: click right/left third of the screen for next/prev page, middle for Enter.
+    Buttons above work the same way (press and hold).
+  </p>
+</div>
+
+<script>
+  // Button indices must match HalGPIO::BTN_* in the simulator shim.
+  const BTN = { BACK: 0, CONFIRM: 1, LEFT: 2, RIGHT: 3, UP: 4, DOWN: 5, POWER: 6 };
+  let ready = false;
+
+  function setButton(btn, down) {
+    if (!ready) return;
+    Module.ccall("cp_wasm_button", null, ["number", "number"], [btn, down ? 1 : 0]);
+  }
+
+  // DOM keyboard -> firmware buttons. Capture phase + stopPropagation so the
+  // SDL canvas handler does not also see the key (that would double-turn).
+  const KEYMAP = {
+    ArrowRight: BTN.DOWN, ArrowDown: BTN.DOWN, PageDown: BTN.DOWN, " ": BTN.DOWN,
+    ArrowLeft: BTN.UP, ArrowUp: BTN.UP, PageUp: BTN.UP,
+    Enter: BTN.CONFIRM, Escape: BTN.BACK, KeyP: BTN.POWER,
+  };
+  window.addEventListener("keydown", (e) => {
+    const btn = KEYMAP[e.code] || KEYMAP[e.key];
+    if (btn === undefined || e.repeat) return;
+    e.preventDefault();
+    e.stopPropagation();
+    setButton(btn, true);
+  }, true);
+  window.addEventListener("keyup", (e) => {
+    const btn = KEYMAP[e.code] || KEYMAP[e.key];
+    if (btn === undefined) return;
+    e.preventDefault();
+    e.stopPropagation();
+    setButton(btn, false);
+  }, true);
+  // A key released while another window has focus never reaches us; without
+  // this the firmware would see it held forever (a stuck Power would even
+  // cross the sleep threshold when the tab regains focus).
+  window.addEventListener("blur", () => {
+    for (const btn of Object.values(BTN)) setButton(btn, false);
+    endZoneTap();
+  });
+
+  // On-screen buttons: press-and-hold, like a physical key.
+  for (const [id, btn] of [["btn-up", BTN.UP], ["btn-confirm", BTN.CONFIRM],
+                           ["btn-down", BTN.DOWN], ["btn-back", BTN.BACK]]) {
+    const el = document.getElementById(id);
+    const down = (e) => { e.preventDefault(); setButton(btn, true); };
+    const up = (e) => { e.preventDefault(); setButton(btn, false); };
+    el.addEventListener("pointerdown", down);
+    el.addEventListener("pointerup", up);
+    el.addEventListener("pointerleave", up);
+    el.addEventListener("pointercancel", up);
+  }
+
+  // Mouse/touch on the screen itself: right third = next, left = prev,
+  // middle = confirm, plus a normalized tap for fairness on touch profiles.
+  // Capture on the canvas's parent so SDL's own mouse handler (touch on
+  // touch profiles) does not also fire.
+  const canvas = document.getElementById("canvas");
+  let zoneButton = null;
+  let zoneTap = null;
+  function setTap(nx, ny, down) {
+    if (!ready) return;
+    Module.ccall("cp_wasm_tap", null, ["number", "number", "number"],
+                 [nx, ny, down ? 1 : 0]);
+  }
+  function endZoneTap() {
+    if (zoneTap !== null) setTap(zoneTap.x, zoneTap.y, false);
+    zoneTap = null;
+  }
+  canvas.parentElement.addEventListener("pointerdown", (e) => {
+    if (e.target !== canvas) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const r = canvas.getBoundingClientRect();
+    const fx = (e.clientX - r.left) / r.width;
+    const fy = (e.clientY - r.top) / r.height;
+    zoneButton = fx < 0.35 ? BTN.UP : fx > 0.65 ? BTN.DOWN : BTN.CONFIRM;
+    setButton(zoneButton, true);
+    zoneTap = { x: fx, y: fy };
+    setTap(fx, fy, true);
+  }, true);
+  const endZone = () => {
+    if (zoneButton !== null) setButton(zoneButton, false);
+    zoneButton = null;
+    endZoneTap();
+  };
+  window.addEventListener("pointerup", endZone);
+  window.addEventListener("pointercancel", endZone);
+  canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+
+  const statusEl = document.getElementById("status");
+  let statusText = "";
+  window.Module = {
+    canvas,
+    print: (t) => console.log(t),
+    printErr: (t) => console.error(t),
+    setStatus: (t) => {
+      if (!t) { statusText = ""; return; }
+      const m = t.match(/^(.*?)\((\d+)\/(\d+)\)$/);
+      statusEl.textContent = m ? `${m[1]} ${Math.round((+m[2] / +m[3]) * 100)}%` : t;
+      statusText = t;
+    },
+    onRuntimeInitialized: () => {
+      ready = true;
+      statusEl.textContent = "Running — click the screen or press → / ↓ to turn the page.";
+      for (const id of ["btn-up", "btn-confirm", "btn-down", "btn-back"]) {
+        document.getElementById(id).disabled = false;
+      }
+      canvas.focus();
+    },
+  };
+</script>
+<script src="crosspoint.js"></script>
+</body>
+</html>
