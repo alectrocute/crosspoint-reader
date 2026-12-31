@@ -209,10 +209,14 @@
   }
 
   function onCanvasPointerDown(e) {
+    console.log("pointerdown", e.target === canvas, "isReading", isReading);
     // Ignore clicks outside the canvas (e.g., on buttons below it)
     if (e.target !== canvas) return;
     // Only handle clicks when in reading mode
-    if (!isReading) return;
+    if (!isReading) {
+      console.log("Skipping: not in reading mode");
+      return;
+    }
     e.preventDefault();
     e.stopPropagation();
     const r = canvas.getBoundingClientRect();
@@ -222,8 +226,10 @@
     setButton(zoneButton, true);
     zoneTap = { x: fx, y: fy };
     setTap(fx, fy, true);
+    console.log("Clicked zone:", zoneButton);
   }
   function onCanvasPointerUp(e) {
+    console.log("pointerup", "isReading", isReading, "zoneButton", zoneButton);
     // Only handle pointer up when in reading mode (and if we had a button pressed)
     if (!isReading) return;
     if (zoneButton !== null) setButton(zoneButton, false);
